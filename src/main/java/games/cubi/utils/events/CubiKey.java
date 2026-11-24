@@ -23,6 +23,12 @@ public final class CubiKey {
         this.key = key;
     }
 
+    // Access via reflection if needed. Marked package-private to dissuade use.
+    CubiKey(String namespace, String key) {
+        this.namespace = namespace;
+        this.key = key;
+    }
+
     public boolean equals(String fullyQualifiedNamespace, String key) {
         if (!this.key.equals(key)) return false;
 
