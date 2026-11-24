@@ -12,27 +12,33 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 /**
- * A namespaced key where the namespace is a class.
+ * A namespaced key where the namespace is a class. String namespaces require reflection and are not recommended.
  */
 public final class CubiKey {
-    public final Class<?> namespace;
+    public final String namespace;
     public final String key;
 
     CubiKey(Class<?> namespace, String key) {
-        this.namespace = namespace;
+        this.namespace = namespace.getCanonicalName();
         this.key = key;
     }
 
     public boolean equals(String fullyQualifiedNamespace, String key) {
         if (!this.key.equals(key)) return false;
 
-        return namespace.getCanonicalName().equals(fullyQualifiedNamespace);
+        return namespace.equals(fullyQualifiedNamespace);
+    }
+
+    public boolean equals(Class<?> otherNamespace, String key) {
+        if (!this.key.equals(key)) return false;
+
+        return otherNamespace.getCanonicalName().equals(namespace);
     }
 
     @Override
     public boolean equals(Object other) {
         if (!(other instanceof CubiKey otherKey)) return false;
-        return (namespace == otherKey.namespace && key.equals(otherKey.key));
+        return (namespace.equals(otherKey.namespace) && key.equals(otherKey.key));
     }
 
     @Override
@@ -42,10 +48,10 @@ public final class CubiKey {
 
     @Override
     public String toString() {
-        return namespace.getCanonicalName() + ":" + key;
+        return namespace + ":" + key;
     }
 
-    static CubiKey from(Class<?> namespace, String key) {
+    public static CubiKey from(Class<?> namespace, String key) {
         if (IS_BUKKIT_SERVER) return new CubiKey(tryGetProvidingPluginMainClass(namespace), key);
         return new CubiKey(namespace, key);
     }
