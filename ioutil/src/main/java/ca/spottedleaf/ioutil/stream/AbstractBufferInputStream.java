@@ -1,6 +1,7 @@
 package ca.spottedleaf.ioutil.stream;
 
 import ca.spottedleaf.ioutil.buffer.Buffer;
+import ca.spottedleaf.ioutil.buffer.IllegalVarIntException;
 import java.io.DataInput;
 import java.io.DataInputStream;
 import java.io.EOFException;
@@ -385,15 +386,34 @@ public abstract class AbstractBufferInputStream extends InputStream implements D
         return this.readBuffer.readDoubleNO();
     }
 
+    public final short readSignedVarShort() throws IOException {
+        return Buffer.decodeSignedVarShort(this.readUnsignedVarShort());
+    }
+
+    public final short readUnsignedVarShort() throws IOException {
+        if (!this.tryEnsure(Buffer.MAX_VAR_SHORT_BYTES) && this.readBuffer.getReadableBytes() < 1L) {
+            throw new EOFException();
+        }
+        try {
+            return this.readBuffer.readUnsignedVarShort();
+        } catch (final IllegalVarIntException ex) {
+            throw new IOException("Illegal VarShort encoding", ex);
+        }
+    }
+
     public final int readSignedVarInt() throws IOException {
         return Buffer.decodeSignedVarInt(this.readUnsignedVarInt());
     }
 
     public final int readUnsignedVarInt() throws IOException {
-        if (!this.tryEnsure(5L) && this.readBuffer.getReadableBytes() < 1L) {
+        if (!this.tryEnsure(Buffer.MAX_VAR_INT_BYTES) && this.readBuffer.getReadableBytes() < 1L) {
             throw new EOFException();
         }
-        return this.readBuffer.readUnsignedVarInt();
+        try {
+            return this.readBuffer.readUnsignedVarInt();
+        } catch (final IllegalVarIntException ex) {
+            throw new IOException("Illegal VarInt encoding", ex);
+        }
     }
 
     public final long readSignedVarLong() throws IOException {
@@ -401,10 +421,14 @@ public abstract class AbstractBufferInputStream extends InputStream implements D
     }
 
     public final long readUnsignedVarLong() throws IOException {
-        if (!this.tryEnsure(10L) && this.readBuffer.getReadableBytes() < 1L) {
+        if (!this.tryEnsure(Buffer.MAX_VAR_LONG_BYTES) && this.readBuffer.getReadableBytes() < 1L) {
             throw new EOFException();
         }
-        return this.readBuffer.readUnsignedVarLong();
+        try {
+            return this.readBuffer.readUnsignedVarLong();
+        } catch (final IllegalVarIntException ex) {
+            throw new IOException("Illegal VarLong encoding", ex);
+        }
     }
 
     public final void readFully(final short[] shorts) throws IOException {

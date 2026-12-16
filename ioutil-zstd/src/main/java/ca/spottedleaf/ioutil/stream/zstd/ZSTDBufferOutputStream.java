@@ -107,7 +107,7 @@ public final class ZSTDBufferOutputStream extends AbstractBufferOutputStream {
     }
 
     @Override
-    protected synchronized boolean tryFlushWriteBuffer() throws IOException {
+    protected synchronized boolean tryFlushWriteBuffer(final long requiredWritable) throws IOException {
         if (this.closed) {
             return false;
         }

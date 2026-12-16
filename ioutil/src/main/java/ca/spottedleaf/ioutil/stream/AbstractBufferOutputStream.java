@@ -36,9 +36,8 @@ public abstract class AbstractBufferOutputStream extends OutputStream implements
         }
     }
 
-    // rets whether any bytes were written
-    // note: once this method returns false, it should never return true again
-    protected abstract boolean tryFlushWriteBuffer() throws IOException;
+    // rets false if unable to ensure the amount of bytes is writable, true otherwise
+    protected abstract boolean tryFlushWriteBuffer(final long requiredWritable) throws IOException;
 
     protected final void ensureWritable(final long nBytes) throws IOException {
         if (!this.tryEnsure(nBytes)) {
@@ -58,10 +57,8 @@ public abstract class AbstractBufferOutputStream extends OutputStream implements
             throw new IllegalArgumentException("Asking for more bytes than can hold!");
         }
 
-        // try to write as long as:
-        // 1) we have not emptied write buffer to requested capacity
-        // 2) we write at least 1 byte from the buffer
-        while (this.writeBuffer.getWritableBytes() < nBytes && this.tryFlushWriteBuffer());
+        // request for nBytes
+        this.tryFlushWriteBuffer(nBytes);
 
         return this.writeBuffer.getWritableBytes() >= nBytes;
     }
@@ -274,7 +271,7 @@ public abstract class AbstractBufferOutputStream extends OutputStream implements
             if (this.writeBuffer.getReadableBytes() == 0L) {
                 return true;
             }
-            if (!this.tryFlushWriteBuffer()) {
+            if (!this.tryFlushWriteBuffer(0L)) {
                 return false;
             }
         }
@@ -340,12 +337,21 @@ public abstract class AbstractBufferOutputStream extends OutputStream implements
         this.writeBuffer.writeDoubleNO(v);
     }
 
+    public final long writeSignedVarShort(final short value) throws IOException {
+        return this.writeUnsignedVarShort(Buffer.encodeSignedVarShort(value));
+    }
+
+    public final long writeUnsignedVarShort(final short value) throws IOException {
+        this.tryEnsure(Buffer.MAX_VAR_SHORT_BYTES);
+        return this.writeBuffer.writeUnsignedVarShort(value);
+    }
+
     public final long writeSignedVarInt(final int value) throws IOException {
         return this.writeUnsignedVarInt(Buffer.encodeSignedVarInt(value));
     }
 
     public final long writeUnsignedVarInt(final int value) throws IOException {
-        this.tryEnsure(5L);
+        this.tryEnsure(Buffer.MAX_VAR_INT_BYTES);
         return this.writeBuffer.writeUnsignedVarInt(value);
     }
 
@@ -354,7 +360,7 @@ public abstract class AbstractBufferOutputStream extends OutputStream implements
     }
 
     public final long writeUnsignedVarLong(final long value) throws IOException {
-        this.tryEnsure(10L);
+        this.tryEnsure(Buffer.MAX_VAR_LONG_BYTES);
         return this.writeBuffer.writeUnsignedVarLong(value);
     }
 

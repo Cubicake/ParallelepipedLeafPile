@@ -40,7 +40,7 @@ public final class ChannelBufferOutputStream extends AbstractBufferOutputStream 
     }
 
     @Override
-    protected boolean tryFlushWriteBuffer() throws IOException {
+    protected boolean tryFlushWriteBuffer(final long requiredWritable) throws IOException {
         final long toRead = this.writeBuffer.getReadableBytes();
         if (toRead == 0L) {
             return true;
@@ -55,13 +55,13 @@ public final class ChannelBufferOutputStream extends AbstractBufferOutputStream 
 
     @Override
     public void flush() throws IOException {
-        this.tryFlushWriteBuffer();
+        this.tryFlushWriteBuffer(0L);
     }
 
     @Override
     public void close() throws IOException {
         try {
-            this.tryFlushWriteBuffer();
+            this.tryFlushWriteBuffer(0L);
         } finally {
             this.lastPosition = null;
             if (this.closeChannel) {

@@ -10,7 +10,7 @@ public final class SimpleBufferOutputStream extends AbstractBufferOutputStream {
     }
 
     @Override
-    protected boolean tryFlushWriteBuffer() {
+    protected boolean tryFlushWriteBuffer(final long requiredWritable) {
         return false;
     }
 }

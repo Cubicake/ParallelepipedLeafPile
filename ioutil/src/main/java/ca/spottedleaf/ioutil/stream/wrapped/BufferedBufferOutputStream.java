@@ -22,7 +22,7 @@ public final class BufferedBufferOutputStream extends AbstractBufferOutputStream
     }
 
     @Override
-    protected boolean tryFlushWriteBuffer() throws IOException {
+    protected boolean tryFlushWriteBuffer(final long requiredWritable) throws IOException {
         final long read = this.writeBuffer.getReaderIndex();
         final long write = this.writeBuffer.getWriterIndex();
 
@@ -39,7 +39,7 @@ public final class BufferedBufferOutputStream extends AbstractBufferOutputStream
 
     @Override
     public void flush() throws IOException {
-        this.tryFlushWriteBuffer();
+        this.tryFlushWriteBuffer(0L);
         this.wrap.flush();
     }
 
@@ -47,7 +47,7 @@ public final class BufferedBufferOutputStream extends AbstractBufferOutputStream
     public void close() throws IOException {
         try {
             try {
-                this.tryFlushWriteBuffer();
+                this.tryFlushWriteBuffer(0L);
             } finally {
                 if (!this.closed) {
                     this.closed = true;

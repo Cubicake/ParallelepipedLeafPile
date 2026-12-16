@@ -2344,10 +2344,142 @@ public final class BufferTest {
         buffer.verifyAgainst(MemorySegment.ofArray(END_GARBAGE), 0L, VALUES_PER_TEST * Double.BYTES, END_GARBAGE_BYTES);
     }
 
+    private void testUnsignedVarShort(final Buffer buffer, final short value, final int nBytes) {
+        // test relative
+        buffer.getMemoryAsSegment().fill(EMPTY_INIT);
+        buffer.writeUnsignedVarShort(value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
+        assertEquals(nBytes, buffer.getReadableBytes());
+        assertEquals(value, buffer.readUnsignedVarShort());
+        assertEquals(0L, buffer.getReadableBytes());
+        buffer.setIndices(0L, 0L);
+
+        // test absolute
+        buffer.getMemoryAsSegment().fill(EMPTY_INIT);
+        buffer.writeUnsignedVarShort(0L, value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
+        assertEquals(0L, buffer.getReadableBytes());
+        assertEquals(value, buffer.readUnsignedVarShort(0L));
+        buffer.setIndices(0L, 0L);
+    }
+
+    private void testUnsignedVarShort(final Buffer buffer) {
+        final short value1Byte = -1 & ((1 << 7) - 1);
+        final short value2Byte = -1 & ((1 << 14) - 1);
+        final short value3Byte = -1;
+
+        this.testUnsignedVarShort(buffer, value1Byte, 1);
+        this.testUnsignedVarShort(buffer, value2Byte, 2);
+        this.testUnsignedVarShort(buffer, value3Byte, 3);
+
+        // test illegal encoding
+        for (int i = 0; i < Buffer.MAX_VAR_SHORT_BYTES; ++i) {
+            buffer.writeByte((byte)128);
+        }
+        assertThrows(IllegalVarIntException.class, () -> {
+            buffer.readUnsignedVarShort(0L);
+        });
+        assertEquals(Buffer.MAX_VAR_SHORT_BYTES, buffer.getReadableBytes());
+        assertThrows(IllegalVarIntException.class, () -> {
+            buffer.readUnsignedVarShort();
+        });
+        assertEquals(Buffer.MAX_VAR_SHORT_BYTES, buffer.getReadableBytes());
+    }
+
+    @Test
+    public void testUnsignedVarShortConstrained() {
+        this.testUnsignedVarShort(new Buffer(false, "test", new byte[(int)Buffer.MAX_VAR_SHORT_BYTES]));
+    }
+
+    @Test
+    public void testUnsignedVarShortUnconstrained() {
+        this.testUnsignedVarShort(new Buffer(false, "test", new byte[Integer.BYTES]));
+    }
+
+    private void testSignedVarShort(final Buffer buffer, final short value, final int nBytes) {
+        // test relative
+        buffer.getMemoryAsSegment().fill(EMPTY_INIT);
+        buffer.writeSignedVarShort(value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
+        assertEquals(nBytes, buffer.getReadableBytes());
+        assertEquals(value, buffer.readSignedVarShort());
+        assertEquals(0L, buffer.getReadableBytes());
+        buffer.setIndices(0L, 0L);
+
+        // test absolute
+        buffer.getMemoryAsSegment().fill(EMPTY_INIT);
+        buffer.writeSignedVarShort(0L, value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
+        assertEquals(0L, buffer.getReadableBytes());
+        assertEquals(value, buffer.readSignedVarShort(0L));
+        buffer.setIndices(0L, 0L);
+    }
+
+    private void testSignedVarShort(final Buffer buffer) {
+        final short value1Byte = -1;
+        final short value2Byte = -1 & ((1 << 7) - 1);
+        final short value3Byte = Short.MAX_VALUE;
+        final short value3Byte2 = Short.MIN_VALUE;
+
+        this.testSignedVarShort(buffer, value1Byte, 1);
+        this.testSignedVarShort(buffer, value2Byte, 2);
+        this.testSignedVarShort(buffer, value3Byte, 3);
+        this.testSignedVarShort(buffer, value3Byte2, 3);
+
+        // test illegal encoding
+        for (int i = 0; i < Buffer.MAX_VAR_SHORT_BYTES; ++i) {
+            buffer.writeByte((byte)128);
+        }
+        assertThrows(IllegalVarIntException.class, () -> {
+            buffer.readSignedVarShort(0L);
+        });
+        assertEquals(Buffer.MAX_VAR_SHORT_BYTES, buffer.getReadableBytes());
+        assertThrows(IllegalVarIntException.class, () -> {
+            buffer.readSignedVarShort();
+        });
+        assertEquals(Buffer.MAX_VAR_SHORT_BYTES, buffer.getReadableBytes());
+    }
+
+    @Test
+    public void testSignedVarShortConstrained() {
+        this.testSignedVarShort(new Buffer(false, "test", new byte[(int)Buffer.MAX_VAR_SHORT_BYTES]));
+    }
+
+    @Test
+    public void testSignedVarShortUnconstrained() {
+        this.testSignedVarShort(new Buffer(false, "test", new byte[Integer.BYTES]));
+    }
+
     private void testUnsignedVarInt(final Buffer buffer, final int value, final int nBytes) {
         // test relative
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeUnsignedVarInt(value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(nBytes, buffer.getReadableBytes());
         assertEquals(value, buffer.readUnsignedVarInt());
         assertEquals(0L, buffer.getReadableBytes());
@@ -2356,6 +2488,12 @@ public final class BufferTest {
         // test absolute
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeUnsignedVarInt(0L, value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(0L, buffer.getReadableBytes());
         assertEquals(value, buffer.readUnsignedVarInt(0L));
         buffer.setIndices(0L, 0L);
@@ -2375,33 +2513,39 @@ public final class BufferTest {
         this.testUnsignedVarInt(buffer, value5Byte, 5);
 
         // test illegal encoding
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < Buffer.MAX_VAR_INT_BYTES; ++i) {
             buffer.writeByte((byte)128);
         }
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readUnsignedVarInt(0L);
         });
-        assertEquals(5, buffer.getReadableBytes());
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertEquals(Buffer.MAX_VAR_INT_BYTES, buffer.getReadableBytes());
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readUnsignedVarInt();
         });
-        assertEquals(5, buffer.getReadableBytes());
+        assertEquals(Buffer.MAX_VAR_INT_BYTES, buffer.getReadableBytes());
     }
 
     @Test
     public void testUnsignedVarIntConstrained() {
-        this.testUnsignedVarInt(new Buffer(false, "test", new byte[5 + 1]));
+        this.testUnsignedVarInt(new Buffer(false, "test", new byte[(int)Buffer.MAX_VAR_INT_BYTES]));
     }
 
     @Test
     public void testUnsignedVarIntUnconstrained() {
-        this.testUnsignedVarInt(new Buffer(false, "test", new byte[8 + 1]));
+        this.testUnsignedVarInt(new Buffer(false, "test", new byte[Long.BYTES]));
     }
 
     private void testSignedVarInt(final Buffer buffer, final int value, final int nBytes) {
         // test relative
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeSignedVarInt(value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(nBytes, buffer.getReadableBytes());
         assertEquals(value, buffer.readSignedVarInt());
         assertEquals(0L, buffer.getReadableBytes());
@@ -2410,6 +2554,12 @@ public final class BufferTest {
         // test absolute
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeSignedVarInt(0L, value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(0L, buffer.getReadableBytes());
         assertEquals(value, buffer.readSignedVarInt(0L));
         buffer.setIndices(0L, 0L);
@@ -2431,33 +2581,39 @@ public final class BufferTest {
         this.testSignedVarInt(buffer, value5Byte2, 5);
 
         // test illegal encoding
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < Buffer.MAX_VAR_INT_BYTES; ++i) {
             buffer.writeByte((byte)128);
         }
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readSignedVarInt(0L);
         });
-        assertEquals(5, buffer.getReadableBytes());
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertEquals(Buffer.MAX_VAR_INT_BYTES, buffer.getReadableBytes());
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readSignedVarInt();
         });
-        assertEquals(5, buffer.getReadableBytes());
+        assertEquals(Buffer.MAX_VAR_INT_BYTES, buffer.getReadableBytes());
     }
 
     @Test
     public void testSignedVarIntConstrained() {
-        this.testSignedVarInt(new Buffer(false, "test", new byte[5 + 1]));
+        this.testSignedVarInt(new Buffer(false, "test", new byte[(int)Buffer.MAX_VAR_INT_BYTES]));
     }
 
     @Test
     public void testSignedVarIntUnconstrained() {
-        this.testSignedVarInt(new Buffer(false, "test", new byte[8 + 1]));
+        this.testSignedVarInt(new Buffer(false, "test", new byte[Long.BYTES]));
     }
 
     private void testUnsignedVarLong(final Buffer buffer, final long value, final int nBytes) {
         // test relative
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeUnsignedVarLong(value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(nBytes, buffer.getReadableBytes());
         assertEquals(value, buffer.readUnsignedVarLong());
         assertEquals(0L, buffer.getReadableBytes());
@@ -2466,6 +2622,12 @@ public final class BufferTest {
         // test absolute
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeUnsignedVarLong(0L, value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(0L, buffer.getReadableBytes());
         assertEquals(value, buffer.readUnsignedVarLong(0L));
         buffer.setIndices(0L, 0L);
@@ -2495,33 +2657,39 @@ public final class BufferTest {
         this.testUnsignedVarLong(buffer, value10Byte, 10);
 
         // test illegal encoding
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < Buffer.MAX_VAR_LONG_BYTES; ++i) {
             buffer.writeByte((byte)128);
         }
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readUnsignedVarLong(0L);
         });
-        assertEquals(10, buffer.getReadableBytes());
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertEquals(Buffer.MAX_VAR_LONG_BYTES, buffer.getReadableBytes());
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readUnsignedVarLong();
         });
-        assertEquals(10, buffer.getReadableBytes());
+        assertEquals(Buffer.MAX_VAR_LONG_BYTES, buffer.getReadableBytes());
     }
 
     @Test
     public void testUnsignedVarLongConstrained() {
-        this.testUnsignedVarLong(new Buffer(false, "test", new byte[10 + 1]));
+        this.testUnsignedVarLong(new Buffer(false, "test", new byte[(int)Buffer.MAX_VAR_LONG_BYTES]));
     }
 
     @Test
     public void testUnsignedVarLongUnconstrained() {
-        this.testUnsignedVarLong(new Buffer(false, "test", new byte[16 + 1]));
+        this.testUnsignedVarLong(new Buffer(false, "test", new byte[2*Long.BYTES]));
     }
 
     private void testSignedVarLong(final Buffer buffer, final long value, final int nBytes) {
         // test relative
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeSignedVarLong(value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(nBytes, buffer.getReadableBytes());
         assertEquals(value, buffer.readSignedVarLong());
         assertEquals(0L, buffer.getReadableBytes());
@@ -2530,6 +2698,12 @@ public final class BufferTest {
         // test absolute
         buffer.getMemoryAsSegment().fill(EMPTY_INIT);
         buffer.writeSignedVarLong(0L, value);
+        // test overwrite
+        for (long i = nBytes; i < buffer.getCurrentCapacity(); ++i) {
+            if (EMPTY_INIT != buffer.readByte(i)) {
+                throw new IllegalStateException("Overwritten: " + i);
+            }
+        }
         assertEquals(0L, buffer.getReadableBytes());
         assertEquals(value, buffer.readSignedVarLong(0L));
         buffer.setIndices(0L, 0L);
@@ -2561,27 +2735,27 @@ public final class BufferTest {
         this.testSignedVarLong(buffer, value10Byte2, 10);
 
         // test illegal encoding
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < Buffer.MAX_VAR_LONG_BYTES; ++i) {
             buffer.writeByte((byte)128);
         }
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readSignedVarLong(0L);
         });
-        assertEquals(10, buffer.getReadableBytes());
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertEquals(Buffer.MAX_VAR_LONG_BYTES, buffer.getReadableBytes());
+        assertThrows(IllegalVarIntException.class, () -> {
             buffer.readSignedVarLong();
         });
-        assertEquals(10, buffer.getReadableBytes());
+        assertEquals(Buffer.MAX_VAR_LONG_BYTES, buffer.getReadableBytes());
     }
 
     @Test
     public void testSignedVarLongConstrained() {
-        this.testSignedVarLong(new Buffer(false, "test", new byte[10 + 1]));
+        this.testSignedVarLong(new Buffer(false, "test", new byte[(int)Buffer.MAX_VAR_LONG_BYTES]));
     }
 
     @Test
     public void testSignedVarLongUnconstrained() {
-        this.testSignedVarLong(new Buffer(false, "test", new byte[16 + 1]));
+        this.testSignedVarLong(new Buffer(false, "test", new byte[2*Long.BYTES]));
     }
 
     @Test

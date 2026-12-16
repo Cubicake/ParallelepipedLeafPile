@@ -41,8 +41,12 @@ public final class Buffer extends ReferenceCounted {
     private static final ValueLayout.OfDouble DOUBLE_BE = ValueLayout.JAVA_DOUBLE.withByteAlignment(1L).withOrder(ByteOrder.BIG_ENDIAN);
     private static final ValueLayout.OfDouble DOUBLE_LE = ValueLayout.JAVA_DOUBLE.withByteAlignment(1L).withOrder(ByteOrder.LITTLE_ENDIAN);
 
+    public static final long MAX_VAR_SHORT_BYTES = 3L;
     public static final long MAX_VAR_INT_BYTES = 5L;
     public static final long MAX_VAR_LONG_BYTES = 10L;
+
+    public static final int MEDIUM_BYTES = 3;
+    public static final int MEDIUM_BITS = 8 * MEDIUM_BYTES;
 
     private final MemoryAllocator allocator;
     private Memory memory;
@@ -861,19 +865,135 @@ public final class Buffer extends ReferenceCounted {
 
     // other read
 
+    public static short decodeSignedVarShort(final short value) {
+        return (short)(((char)value >>> 1) ^ -((char)value & 1));
+    }
+
+    public short readSignedVarShort() throws IllegalVarIntException {
+        return decodeSignedVarShort(this.readUnsignedVarShort());
+    }
+
+    public short readSignedVarShort(final long index) throws IllegalVarIntException {
+        return decodeSignedVarShort(this.readUnsignedVarShort(index));
+    }
+
+    private short readUnsignedVarShortFallback() throws IllegalVarIntException {
+        int ret = 0;
+
+        for (int shift = 0; shift < Short.SIZE; shift += 7) {
+            final byte b = this.readByte();
+            ret |= ((b & 127) << shift);
+            if (((int)b & 128) == 0) {
+                return (short)ret;
+            }
+        }
+
+        this.unread(MAX_VAR_SHORT_BYTES);
+        throw new IllegalVarIntException();
+    }
+
+    private static final int VAR_SHORT_CONT_BITS =
+                    ((1 << 7) << (0*8)) |
+                    ((1 << 7) << (1*8)) |
+                    ((1 << 7) << (2*8)); // we need to read the 3rd cont bit to validate
+
+    public short readUnsignedVarShort() throws IllegalVarIntException {
+        final MemorySegment segment = this.segment;
+        final long readerIdx = this.readerIndex;
+        if (segment.byteSize() - readerIdx < Integer.BYTES) {
+            return this.readUnsignedVarShortFallback();
+        }
+        // note: must be little endian read
+        final int value = segment.get(INT_LE, readerIdx);
+
+        final int contBits = (value & VAR_SHORT_CONT_BITS) ^ VAR_SHORT_CONT_BITS;
+        if (contBits == 0L) {
+            throw new IllegalVarIntException();
+        }
+        // what we are looking for in the original long value is the first cont bit set to 0.
+        // when we mask the cont bits and then XOR, we are then looking for the first set 1.
+
+        // possible values from Long.numberOfTrailingZeros(contBits) mapped to byte result:
+        // 7 -> 1
+        // 15 -> 2
+        // 23 -> 3
+        // note: this is just (value + 1) / 8
+
+        final int bytes = (Integer.numberOfTrailingZeros(contBits) + 1) >>> 3;
+        // note: correctly blows up if we try to advance past writer
+        // note: only ask for 1 byte more than readable to maintain parity with readUnsignedVarIntFallback
+        this.advanceRead(Math.min((long)bytes, this.writerIndex - readerIdx + 1L));
+
+        // mask out values we aren't reading
+        final int ret = value & ((1 << (bytes << 3)) - 1);
+
+        return (short)(
+                (ret & 127) |
+                ((ret & (127 << 8)) >>> 1) |
+                ((ret & (127 << 16)) >>> 2)
+        );
+    }
+
+    private short readUnsignedVarShortFallback(long index) throws IllegalVarIntException {
+        int ret = 0;
+
+        for (int shift = 0; shift < Short.SIZE; shift += 7) {
+            final byte b = this.readByte(index++);
+            ret |= ((b & 127) << shift);
+            if (((int)b & 128) == 0) {
+                return (short)ret;
+            }
+        }
+
+        throw new IllegalVarIntException();
+    }
+
+    public short readUnsignedVarShort(final long index) throws IllegalVarIntException {
+        final MemorySegment segment = this.segment;
+        if (segment.byteSize() - index < Integer.BYTES) {
+            return this.readUnsignedVarShortFallback(index);
+        }
+        // note: must be little endian read
+        final int value = segment.get(INT_LE, index);
+
+        final int contBits = (value & VAR_SHORT_CONT_BITS) ^ VAR_SHORT_CONT_BITS;
+        if (contBits == 0L) {
+            throw new IllegalVarIntException();
+        }
+        // what we are looking for in the original long value is the first cont bit set to 0.
+        // when we mask the cont bits and then XOR, we are then looking for the first set 1.
+
+        // possible values from Long.numberOfTrailingZeros(contBits) mapped to byte result:
+        // 7 -> 1
+        // 15 -> 2
+        // 23 -> 3
+        // note: this is just (value + 1) / 8
+
+        final int bytes = (Integer.numberOfTrailingZeros(contBits) + 1) >>> 3;
+
+        // mask out values we aren't reading
+        final int ret = value & ((1 << (bytes << 3)) - 1);
+
+        return (short)(
+                (ret & 127) |
+                ((ret & (127 << 8)) >>> 1) |
+                ((ret & (127 << 16)) >>> 2)
+        );
+    }
+
     public static int decodeSignedVarInt(final int value) {
         return (value >>> 1) ^ -(value & 1);
     }
 
-    public int readSignedVarInt() {
+    public int readSignedVarInt() throws IllegalVarIntException {
         return decodeSignedVarInt(this.readUnsignedVarInt());
     }
 
-    public int readSignedVarInt(final long index) {
+    public int readSignedVarInt(final long index) throws IllegalVarIntException {
         return decodeSignedVarInt(this.readUnsignedVarInt(index));
     }
 
-    private int readUnsignedVarIntFallback() {
+    private int readUnsignedVarIntFallback() throws IllegalVarIntException {
         int ret = 0;
 
         for (int shift = 0; shift < Integer.SIZE; shift += 7) {
@@ -885,28 +1005,28 @@ public final class Buffer extends ReferenceCounted {
         }
 
         this.unread(MAX_VAR_INT_BYTES);
-        throw new IllegalArgumentException(); // TODO illegal input
+        throw new IllegalVarIntException();
     }
 
-    private static final long VARINT_CONT_BITS =
+    private static final long VAR_INT_CONT_BITS =
                     ((1L << 7) << (0*8)) |
                     ((1L << 7) << (1*8)) |
                     ((1L << 7) << (2*8)) |
                     ((1L << 7) << (3*8)) |
                     ((1L << 7) << (4*8)); // we need to read the 5th cont bit to validate
 
-    public int readUnsignedVarInt() {
+    public int readUnsignedVarInt() throws IllegalVarIntException {
         final MemorySegment segment = this.segment;
         final long readerIdx = this.readerIndex;
-        if (segment.byteSize() - readerIdx < 8L) {
+        if (segment.byteSize() - readerIdx < Long.BYTES) {
             return this.readUnsignedVarIntFallback();
         }
         // note: must be little endian read
         final long value = segment.get(LONG_LE, readerIdx);
 
-        final long contBits = (value & VARINT_CONT_BITS) ^ VARINT_CONT_BITS;
+        final long contBits = (value & VAR_INT_CONT_BITS) ^ VAR_INT_CONT_BITS;
         if (contBits == 0L) {
-            throw new IllegalArgumentException(); // TODO illegal input
+            throw new IllegalVarIntException();
         }
         // what we are looking for in the original long value is the first cont bit set to 0.
         // when we mask the cont bits and then XOR, we are then looking for the first set 1.
@@ -929,14 +1049,14 @@ public final class Buffer extends ReferenceCounted {
 
         return (int)(
                 (ret & 127L) |
-                        ((ret & (127L << 8)) >> 1) |
-                        ((ret & (127L << 16)) >> 2) |
-                        ((ret & (127L << 24)) >> 3) |
-                        ((ret & (127L << 32)) >> 4)
+                ((ret & (127L << 8)) >>> 1) |
+                ((ret & (127L << 16)) >>> 2) |
+                ((ret & (127L << 24)) >>> 3) |
+                ((ret & (127L << 32)) >>> 4)
         );
     }
 
-    private int readUnsignedVarIntFallback(long index) {
+    private int readUnsignedVarIntFallback(long index) throws IllegalVarIntException {
         int ret = 0;
 
         for (int shift = 0; shift < Integer.SIZE; shift += 7) {
@@ -947,20 +1067,20 @@ public final class Buffer extends ReferenceCounted {
             }
         }
 
-        throw new IllegalArgumentException(); // TODO illegal input
+        throw new IllegalVarIntException();
     }
 
-    public int readUnsignedVarInt(final long index) {
+    public int readUnsignedVarInt(final long index) throws IllegalVarIntException {
         final MemorySegment segment = this.segment;
-        if (segment.byteSize() - index < 8L) {
+        if (segment.byteSize() - index < Long.BYTES) {
             return this.readUnsignedVarIntFallback(index);
         }
         // note: must be little endian read
         final long value = segment.get(LONG_LE, index);
 
-        final long contBits = (value & VARINT_CONT_BITS) ^ VARINT_CONT_BITS;
+        final long contBits = (value & VAR_INT_CONT_BITS) ^ VAR_INT_CONT_BITS;
         if (contBits == 0L) {
-            throw new IllegalArgumentException(); // TODO illegal input
+            throw new IllegalVarIntException();
         }
         // what we are looking for in the original long value is the first cont bit set to 0.
         // when we mask the cont bits and then XOR, we are then looking for the first set 1.
@@ -980,10 +1100,10 @@ public final class Buffer extends ReferenceCounted {
 
         return (int)(
                 (ret & 127L) |
-                        ((ret & (127L << 8)) >>> 1) |
-                        ((ret & (127L << 16)) >>> 2) |
-                        ((ret & (127L << 24)) >>> 3) |
-                        ((ret & (127L << 32)) >>> 4)
+                ((ret & (127L << 8)) >>> 1) |
+                ((ret & (127L << 16)) >>> 2) |
+                ((ret & (127L << 24)) >>> 3) |
+                ((ret & (127L << 32)) >>> 4)
         );
     }
 
@@ -991,15 +1111,15 @@ public final class Buffer extends ReferenceCounted {
         return (value >>> 1) ^ -(value & 1L);
     }
 
-    public long readSignedVarLong() {
+    public long readSignedVarLong() throws IllegalVarIntException {
         return decodeSignedVarLong(this.readUnsignedVarLong());
     }
 
-    public long readSignedVarLong(final long index) {
+    public long readSignedVarLong(final long index) throws IllegalVarIntException {
         return decodeSignedVarLong(this.readUnsignedVarLong(index));
     }
 
-    public long readUnsignedVarLong() {
+    public long readUnsignedVarLong() throws IllegalVarIntException {
         long ret = 0;
 
         for (int shift = 0; shift < Long.SIZE; shift += 7) {
@@ -1011,10 +1131,10 @@ public final class Buffer extends ReferenceCounted {
         }
 
         this.unread(MAX_VAR_LONG_BYTES);
-        throw new IllegalArgumentException(); // TODO illegal input
+        throw new IllegalVarIntException();
     }
 
-    public long readUnsignedVarLong(long index) {
+    public long readUnsignedVarLong(long index) throws IllegalVarIntException {
         long ret = 0;
 
         for (int shift = 0; shift < Long.SIZE; shift += 7) {
@@ -1025,7 +1145,7 @@ public final class Buffer extends ReferenceCounted {
             }
         }
 
-        throw new IllegalArgumentException(); // TODO illegal input
+        throw new IllegalVarIntException();
     }
 
     public long readIntoChannel(final WritableByteChannel channel) throws IOException {
@@ -1646,6 +1766,95 @@ public final class Buffer extends ReferenceCounted {
 
     // other write
 
+    private static final int DIV_7_BITS = 8;
+    private static final int DIV_7_MAGIC = (int)IntegerUtil.getUnsignedDivisorMagic(7L, DIV_7_BITS);
+
+    public static short encodeSignedVarShort(final short value) {
+        return (short)((value << 1) ^ (value >> (Short.SIZE - 1)));
+    }
+
+    public long writeSignedVarShort(final short value) {
+        return this.writeUnsignedVarShort(encodeSignedVarShort(value));
+    }
+
+    public long writeSignedVarShort(final long index, final short value) {
+        return this.writeUnsignedVarShort(index, encodeSignedVarShort(value));
+    }
+
+    private long writeUnsignedVarShortFallback(final short value) {
+        char valueChar = (char)value;
+        long ret = 0L;
+        while ((valueChar & 127) != valueChar) {
+            this.writeByte((byte)(valueChar | 128));
+            valueChar >>>= 7;
+            ++ret;
+        }
+        this.writeByte((byte)valueChar);
+        ++ret;
+        return ret;
+    }
+
+    // see writeUnsignedVarInt
+    public long writeUnsignedVarShort(final short value) {
+        final MemorySegment segment = this.segment;
+        final long writerIdx = this.writerIndex;
+        if ((segment.byteSize() - writerIdx) < Integer.BYTES) {
+            return this.writeUnsignedVarShortFallback(value);
+        }
+        final int intValue = (int)((char)value);
+        // value | 1 ensures 0 <= numberOfLeadingZeros <= SIZE - 1
+        final long bytes = (long)((((Integer.SIZE - 1) - Integer.numberOfLeadingZeros(intValue | 1)) * DIV_7_MAGIC) >> DIV_7_BITS);
+
+        final int write = VAR_SHORT_CONT_BITS & ((1 << (bytes << 3)) - 1) |
+                (
+                        ((intValue & (127 << 0))) |
+                        ((intValue & (127 << 7)) << 1) |
+                        ((intValue & ((127 << 14) & 0xFFFF)) << 2)
+                );
+        final long written = bytes + 1L;
+        final int readMask = -(1 << (written << 3));
+
+        this.writerIndex += written;
+
+        segment.set(INT_LE, writerIdx, write | (readMask & segment.get(INT_LE, writerIdx)));
+        return written;
+    }
+
+    private long writeUnsignedVarShortFallback(long index, final short value) {
+        char valueChar = (char)value;
+        long ret = 0L;
+        while ((valueChar & 127) != valueChar) {
+            this.writeByte(index++, (byte)(valueChar | 128));
+            valueChar >>>= 7;
+            ++ret;
+        }
+        this.writeByte(index, (byte)valueChar);
+        ++ret;
+        return ret;
+    }
+
+    public long writeUnsignedVarShort(final long index, final short value) {
+        final MemorySegment segment = this.segment;
+        if ((segment.byteSize() - index) < Integer.BYTES) {
+            return this.writeUnsignedVarShortFallback(index, value);
+        }
+        final int intValue = (int)((char)value);
+        // value | 1 ensures 0 <= numberOfLeadingZeros <= SIZE - 1
+        final long bytes = (long)((((Integer.SIZE - 1) - Integer.numberOfLeadingZeros(intValue | 1)) * DIV_7_MAGIC) >> DIV_7_BITS);
+
+        final int write = VAR_SHORT_CONT_BITS & ((1 << (bytes << 3)) - 1) |
+                (
+                        ((intValue & (127 << 0))) |
+                        ((intValue & (127 << 7)) << 1) |
+                        ((intValue & ((127 << 14) & 0xFFFF)) << 2)
+                );
+        final long written = bytes + 1L;
+        final int readMask = -(1 << (written << 3));
+
+        segment.set(INT_LE, index, write | (readMask & segment.get(INT_LE, index)));
+        return written;
+    }
+
     public static int encodeSignedVarInt(final int value) {
         return (value << 1) ^ (value >> (Integer.SIZE - 1));
     }
@@ -1670,9 +1879,6 @@ public final class Buffer extends ReferenceCounted {
         return ret;
     }
 
-    private static final int DIV_7_BITS = 8;
-    private static final int DIV_7_MAGIC = (int) IntegerUtil.getUnsignedDivisorMagic(7L, DIV_7_BITS);
-
     /*
      * We can achieve a fast unsigned VarInt write by understanding that the maximum encoded bytes for an
      * encoded VarInt is 5. We can create an 8 byte value representing the maximally encoded value from the
@@ -1683,13 +1889,13 @@ public final class Buffer extends ReferenceCounted {
     public long writeUnsignedVarInt(final int value) {
         final MemorySegment segment = this.segment;
         final long writerIdx = this.writerIndex;
-        if ((segment.byteSize() - writerIdx) < 8L) {
+        if ((segment.byteSize() - writerIdx) < Long.BYTES) {
             return this.writeUnsignedVarIntFallback(value);
         }
         // value | 1 ensures 0 <= numberOfLeadingZeros <= SIZE - 1
         final long bytes = (long)((((Integer.SIZE - 1) - Integer.numberOfLeadingZeros(value | 1)) * DIV_7_MAGIC) >> DIV_7_BITS);
 
-        final long write = VARINT_CONT_BITS & ((1L << (bytes << 3)) - 1L) |
+        final long write = VAR_INT_CONT_BITS & ((1L << (bytes << 3)) - 1L) |
                 (
                         (((long)value & (127L << 0))) |
                         (((long)value & (127L << 7)) << 1) |
@@ -1720,13 +1926,13 @@ public final class Buffer extends ReferenceCounted {
 
     public long writeUnsignedVarInt(final long index, final int value) {
         final MemorySegment segment = this.segment;
-        if ((segment.byteSize() - index) < 8L) {
+        if ((segment.byteSize() - index) < Long.BYTES) {
             return this.writeUnsignedVarIntFallback(index, value);
         }
         // value | 1 ensures 0 <= numberOfLeadingZeros <= SIZE - 1
         final long bytes = (long)((((Integer.SIZE - 1) - Integer.numberOfLeadingZeros(value | 1)) * DIV_7_MAGIC) >> DIV_7_BITS);
 
-        final long write = VARINT_CONT_BITS & ((1L << (bytes << 3)) - 1L) |
+        final long write = VAR_INT_CONT_BITS & ((1L << (bytes << 3)) - 1L) |
                 (
                         (((long)value & (127L << 0))) |
                         (((long)value & (127L << 7)) << 1) |
