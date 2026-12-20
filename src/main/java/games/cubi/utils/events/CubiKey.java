@@ -10,6 +10,7 @@ package games.cubi.utils.events;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Objects;
 
 /**
  * A namespaced key where the namespace is a class. String namespaces require reflection and are not recommended.
@@ -19,14 +20,13 @@ public final class CubiKey {
     public final String key;
 
     CubiKey(Class<?> namespace, String key) {
-        this.namespace = namespace.getCanonicalName();
-        this.key = key;
+        this(namespace.getCanonicalName(), key);
     }
 
     // Access via reflection if needed. Marked package-private to dissuade use.
     CubiKey(String namespace, String key) {
-        this.namespace = namespace;
-        this.key = key;
+        this.namespace = Objects.requireNonNull(namespace);
+        this.key = Objects.requireNonNull(key);
     }
 
     public boolean equals(String fullyQualifiedNamespace, String key) {
