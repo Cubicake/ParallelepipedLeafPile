@@ -20,8 +20,6 @@ jobs:
           java-version: 21
       - name: setup gradle
         uses: gradle/actions/setup-gradle@v6
-      - name: generate sources
-        run: ./gen_sources.sh
       - name: "build"
         run: ./gradlew build
       - name: "determine status"

@@ -2,10 +2,5 @@
 
 set -e
 
-cd templates
-
-rm -f *.class
-
-javac --release 21 GenerateSources.java Preprocessor.java
-
-java GenerateSources . ..
+cd "$(dirname "$0")"
+exec ./gradlew :concurrentutil:generateConcurrentMaps

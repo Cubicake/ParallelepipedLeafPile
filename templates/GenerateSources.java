@@ -35,7 +35,7 @@ public final class GenerateSources {
                               final boolean isRefKey, final boolean isRefValue,
                               final Path src) throws Exception {
         final Path dst = Path.of(
-                dstDir, "concurrentutil", "src", "main", "java", "ca", "spottedleaf", "concurrentutil", "map", "concurrent",
+                dstDir, "ca", "spottedleaf", "concurrentutil", "map", "concurrent",
                 key.getSimpleName().toLowerCase(Locale.ROOT) + "s",
                 "ConcurrentChained" +
                         (isRefKey ? "Reference" : firstUpper(key.getSimpleName())) +
