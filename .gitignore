@@ -23,6 +23,7 @@ out/
 /build-logic/.gradle/
 /common/build/
 /concurrentutil/build/
+/cubiutil/build/
 /.gradle
 
 # Kotlin compiler transient state

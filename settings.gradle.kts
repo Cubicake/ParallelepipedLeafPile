@@ -7,6 +7,7 @@ pluginManagement {
 include(
     "common",
     "concurrentutil",
+    "cubiutil",
 )
 
 plugins {

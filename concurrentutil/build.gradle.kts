@@ -4,7 +4,6 @@ plugins {
 
 dependencies {
     api(project(":common"))
-    compileOnly("org.jetbrains:annotations:24.0.1")
     api(libs.it.unimi.dsi.fastutil)
     implementation(libs.org.slf4j.slf4j.api)
     implementation(libs.net.java.dev.jna)

@@ -1,4 +1,4 @@
-// Standalone builds publish the two libraries separately. RaycastedAntiESP
+// Standalone builds publish the libraries separately. RaycastedAntiESP
 // includes this checkout as a single :leafpile subproject and shades its jar.
 if (project != rootProject) {
     apply(plugin = "java-library")
@@ -9,11 +9,11 @@ if (project != rootProject) {
 
     extensions.configure<JavaPluginExtension> {
         toolchain.languageVersion.set(JavaLanguageVersion.of(21))
-        sourceSets.named("main") {
-            java.setSrcDirs(listOf("common/src/main/java", "concurrentutil/src/main/java"))
-        }
-        sourceSets.named("test") {
-            java.setSrcDirs(listOf("common/src/test/java", "concurrentutil/src/test/java"))
+        val modules = listOf("common", "concurrentutil", "cubiutil")
+        for (sourceSet in listOf("main", "test")) {
+            sourceSets.named(sourceSet) {
+                java.setSrcDirs(modules.map { "$it/src/$sourceSet/java" })
+            }
         }
     }
 
@@ -28,5 +28,12 @@ if (project != rootProject) {
 
     tasks.named<Test>("test") {
         useJUnitPlatform()
+    }
+
+    tasks.named<Jar>("jar") {
+        from("cubiutil/LICENSE") {
+            into("META-INF")
+            rename { "LICENSE-cubiutil" }
+        }
     }
 }
