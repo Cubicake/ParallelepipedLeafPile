@@ -1,181 +1,158 @@
 package games.cubi.utils.events;
 
-import ca.spottedleaf.concurrentutil.util.ConcurrentUtil;
-
-import java.lang.invoke.VarHandle;
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
+/**
+ * Each dispatch reads the handler array once, so registrations made during a callback take effect on subsequent dispatches.
+ * Exceptions propagate immediately and stop delivery.
+ */
 public class EventRegistry<E extends Event> {
-    private volatile BaseEventHandler<E>[] handlersStore = null; protected static final VarHandle HANDLERS_STORE = ConcurrentUtil.getVarHandle(EventRegistry.class, "handlersStore", BaseEventHandler[].class);
-    private volatile BaseEventHandler<E>[] monitorsStore = null; protected static final VarHandle MONITORS_STORE = ConcurrentUtil.getVarHandle(EventRegistry.class, "monitorsStore", BaseEventHandler[].class);
+    private volatile BaseEventHandler<E>[] handlers;
+    private final Map<CubiKey, BaseEventHandler<E>> fifo;
+    private final OrderedHandlers<E> ordering;
 
-    protected final Map<CubiKey, BaseEventHandler<E>> monitorKeys = new HashMap<>(0, 1);
-    protected final Map<CubiKey, BaseEventHandler<E>> handlerKeys;
-
-    EventRegistry(boolean constructHandlerKeyStore) {
-        handlerKeys = constructHandlerKeyStore ? new HashMap<>(0, 1) : null;
+    EventRegistry(boolean ordered) {
+        ordering = ordered ? new OrderedHandlers<>() : null;
+        fifo = ordered ? null : new LinkedHashMap<>();
     }
 
     public EventRegistry() {
-        this(true);
+        this(false);
     }
 
-    /**
-     * For use when allocating an event can be avoided
-     * @return false if the event was cancelled
-     */
-    @SuppressWarnings("unchecked")
+    /** Avoids creating the event when there are no handlers. */
     public boolean dispatch(Supplier<E> eventSupplier) {
-        BaseEventHandler<E>[] handlers = (BaseEventHandler<E>[]) HANDLERS_STORE.getAcquire(this);
-        BaseEventHandler<E>[] monitors = (BaseEventHandler<E>[]) MONITORS_STORE.getAcquire(this);
-        if (isEmpty(handlers, monitors)) {
-            return true;
-        }
-        return dispatchToHandlers(eventSupplier.get(), handlers, monitors);
+        Objects.requireNonNull(eventSupplier, "eventSupplier");
+        BaseEventHandler<E>[] current = handlers;
+        return current == null || dispatchToHandlers(eventSupplier.get(), current);
     }
 
-    /**
-     * @return false if the event was cancelled
-     */
-    @SuppressWarnings("unchecked")
+    /** Returns true for plain events and false for cancelled events in a cancellable registry. */
     public boolean dispatch(E event) {
-        BaseEventHandler<E>[] handlers = (BaseEventHandler<E>[]) HANDLERS_STORE.getAcquire(this);
-        BaseEventHandler<E>[] monitors = (BaseEventHandler<E>[]) MONITORS_STORE.getAcquire(this);
-        if (isEmpty(handlers, monitors)) {
-            return !event.isCancelled(); //in case an event is pre-cancelled for some reason
-        }
-        return dispatchToHandlers(event, handlers, monitors);
+        return dispatchToHandlers(event, handlers);
     }
 
-    /**
-     * At least one of {@code handlers} or {@code monitors} must not be null
-     * @return true
-     */
-    boolean dispatchToHandlers(E event, BaseEventHandler<E>[] handlers, BaseEventHandler<E>[] monitors) {
-        if (handlers == null) return dispatchMonitors(event, monitors, event.isCancelled());
-        for (BaseEventHandler<E> handler : handlers) {
-            handler.handle(event);
+    private boolean dispatchToHandlers(E event, BaseEventHandler<E>[] current) {
+        Objects.requireNonNull(event, "event");
+        if (current != null) {
+            for (BaseEventHandler<E> handler : current) handler.handle(event);
         }
-        if (monitors != null) dispatchMonitors(event, monitors, false);
+        return isAllowed(event);
+    }
+
+    boolean isAllowed(E event) {
         return true;
     }
 
-    boolean dispatchMonitors(E event, BaseEventHandler<E>[] monitors, final boolean cancelled) {
-        for (BaseEventHandler<E> monitor : monitors) {
-            monitor.handle(event);
-        }
-        return true;
-    }
-
-    protected final synchronized void replaceHandlers(BaseEventHandler<E>[] handlers) {
-        if (handlers != null && handlers.length == 0) throw new IllegalArgumentException("Cannot insert 0-length handlers");
-        HANDLERS_STORE.setRelease(this, handlers);
-    }
-
-    @SuppressWarnings("unchecked")
-    synchronized void registerToStore(VarHandle store, BaseEventHandler<E> handler) {
-        BaseEventHandler<E>[] handlers = (BaseEventHandler<E>[]) store.get(this); //ordered by the synchronisation on this object
-        int length = (handlers == null) ? 0 : handlers.length;
-        BaseEventHandler<E>[] updated = new BaseEventHandler[length + 1];
-
-        if (length != 0) System.arraycopy(handlers, 0, updated, 0, length);
-        updated[length] = handler;
-        store.setRelease(this, updated);
+    public boolean isEmpty() {
+        return handlers == null;
     }
 
     public synchronized void registerUnconditional(CubiKey key, BaseEventHandler<E> handler) {
-        Objects.requireNonNull(handler, "Handler cannot be null");
-        Objects.requireNonNull(key, "Key cannot be null");
-        storeKeyTo(Target.HANDLER, key, handler);
-        registerToStore(HANDLERS_STORE, handler);
-    }
-
-    @SuppressWarnings("unchecked")
-    public boolean isEmpty() {
-        BaseEventHandler<E>[] handlers = (BaseEventHandler<E>[]) HANDLERS_STORE.getAcquire(this);
-        BaseEventHandler<E>[] monitors = (BaseEventHandler<E>[]) MONITORS_STORE.getAcquire(this);
-        return isEmpty(handlers, monitors);
-    }
-
-    public boolean isEmpty(BaseEventHandler<E>[] handlers, BaseEventHandler<E>[] monitors) {
-        return (handlers == null && monitors == null);
-    }
-
-    enum Target {MONITOR, HANDLER}
-
-    synchronized void storeKeyTo(Target target, CubiKey key, BaseEventHandler<E> handler) {
-        Map<CubiKey, BaseEventHandler<E>> keyStore = (target == Target.HANDLER) ? handlerKeys : monitorKeys;
-        if (keyStore.putIfAbsent(key, handler) != null) {
-            throw new IllegalArgumentException("Handler already registered for key " + key);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    void unregisterFromStore(VarHandle store, BaseEventHandler<E> handler) {
-        BaseEventHandler<E>[] handlers = (BaseEventHandler<E>[]) store.get(this); //ordered by the synchronisation, plain reads fine
-        if (handlers == null) return;
-
-        int handlerIndex = identityIndexOf(handlers, handler);
-        if (handlerIndex < 0) {
+        if (ordering != null) {
+            registerOrdered(key, handler, Set.of(), Set.of(), false);
             return;
         }
-
-        BaseEventHandler<E>[] updatedHandlers = remove(handlers, handlerIndex);
-        store.setRelease(this, updatedHandlers);
-    }
-
-    static <E extends Event> BaseEventHandler<E>[] insert(BaseEventHandler<E>[] handlers, int index, BaseEventHandler<E> handler) {
-        BaseEventHandler<E>[] result = Arrays.copyOf(handlers, handlers.length + 1);
-        System.arraycopy(handlers, index, result, index + 1, handlers.length - index);
-        result[index] = handler;
-        return result;
-    }
-
-    static <E extends Event> BaseEventHandler<E>[] remove(BaseEventHandler<E>[] handlers, int index) {
-        if (handlers.length == 1) {
-            return null;
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(handler, "handler");
+        if (fifo.putIfAbsent(key, handler) != null) {
+            throw new IllegalStateException("Handler key is already registered: " + key);
         }
-        BaseEventHandler<E>[] result = Arrays.copyOf(handlers, handlers.length - 1);
-        System.arraycopy(handlers, index + 1, result, index, handlers.length - index - 1);
-        return result;
+        publishFifo();
     }
 
-    static <E extends Event> int identityIndexOf(BaseEventHandler<E>[] handlers, BaseEventHandler<E> handler) {
-        for (int i = 0; i < handlers.length; i++) {
-            if (handlers[i] == handler) {
-                return i;
-            }
-        }
-        return -1;
+    final synchronized void registerOrdered(CubiKey key, BaseEventHandler<E> handler, Set<CubiKey> before, Set<CubiKey> after, boolean first) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(handler, "handler");
+        handlers = ordering.add(key, handler, before, after, first);
     }
 
-    public synchronized void registerUnconditionalMonitor(CubiKey key, BaseEventHandler<E> handler) {
-        Objects.requireNonNull(handler, "Handler cannot be null");
-        Objects.requireNonNull(key, "Key cannot be null");
-        storeKeyTo(Target.MONITOR, key, handler);
-        registerToStore(MONITORS_STORE, handler);
+    final RegistrationBuilder stage(CubiKey key, BaseEventHandler<E> handler) {
+        return new RegistrationBuilder(Objects.requireNonNull(key, "key"), Objects.requireNonNull(handler, "handler"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void publishFifo() {
+        handlers = fifo.isEmpty() ? null : fifo.values().toArray(BaseEventHandler[]::new);
     }
 
     public synchronized void unregister(CubiKey key) {
-        Objects.requireNonNull(key, "Cannot unregister null key");
-        BaseEventHandler<E> handler = handlerKeys.remove(key);
-        if (handler == null) return;
-        unregisterFromStore(HANDLERS_STORE, handler);
-    }
-
-    public synchronized void unregisterMonitor(CubiKey key) {
-        Objects.requireNonNull(key, "Cannot unregister null key");
-        BaseEventHandler<E> monitor = monitorKeys.remove(key);
-        if (monitor == null) return;
-        unregisterFromStore(MONITORS_STORE, monitor);
+        Objects.requireNonNull(key, "key");
+        if (ordering != null) {
+            handlers = ordering.remove(key, handlers);
+        } else if (fifo.remove(key) != null) {
+            publishFifo();
+        }
     }
 
     @FunctionalInterface
     public interface BaseEventHandler<E extends Event> {
         void handle(E event);
+    }
+
+    /**
+     * Collects ordering constraints without exposing a partially configured registration to dispatch.
+     * A builder remains retryable when registration fails because a currently active cycle is detected.
+     * <p>
+     * Registration builders are not designed to be stored, and are not thread-safe.
+     */
+    public final class RegistrationBuilder {
+        private final CubiKey key;
+        private final BaseEventHandler<E> handler;
+        private final Set<CubiKey> before = new HashSet<>();
+        private final Set<CubiKey> after = new HashSet<>();
+        private boolean registered;
+
+        private RegistrationBuilder(CubiKey key, BaseEventHandler<E> handler) {
+            this.key = key;
+            this.handler = handler;
+        }
+
+        public RegistrationBuilder before(CubiKey key) {
+            validateConstraint(key, after);
+            before.add(key);
+            return this;
+        }
+
+        public RegistrationBuilder before(String namespace, String key) {
+            return before(new CubiKey(namespace, key));
+        }
+
+        public RegistrationBuilder after(String namespace, String key) {
+            return after(new CubiKey(namespace, key));
+        }
+
+        public RegistrationBuilder after(CubiKey key) {
+            validateConstraint(key, before);
+            after.add(key);
+            return this;
+        }
+
+        public void register() {
+            ensureNotRegistered();
+            registerOrdered(key, handler, before, after, false);
+            registered = true;
+        }
+
+        private void ensureNotRegistered() {
+            if (registered) {
+                throw new IllegalStateException("Handler registration has already completed: " + key);
+            }
+        }
+
+        private void validateConstraint(CubiKey key, Set<CubiKey> opposite) {
+            ensureNotRegistered();
+            if (this.key.equals(Objects.requireNonNull(key, "Cannot order null CubiKey"))) {
+                throw new IllegalArgumentException("Handler cannot be ordered relative to itself: " + key);
+            }
+            if (opposite.contains(key)) {
+                throw new IllegalArgumentException("Handler " + this.key + " cannot run both before and after " + key);
+            }
+        }
     }
 }
