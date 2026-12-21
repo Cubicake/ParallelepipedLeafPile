@@ -5,15 +5,8 @@ pluginManagement {
 }
 
 include(
-    "bom",
     "common",
-    "converter",
     "concurrentutil",
-    "ioutil",
-    "ioutil-zstd",
-    "profiler",
-    "sampler",
-    "yamlconfig",
 )
 
 plugins {

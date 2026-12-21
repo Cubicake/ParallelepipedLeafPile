@@ -22,14 +22,7 @@ out/
 /build-logic/build/
 /build-logic/.gradle/
 /common/build/
-/converter/build/
 /concurrentutil/build/
-/ioutil/build/
-/ioutil-zstd/build/
-/bom/build/
-/profiler/build/
-/sampler/build/
-/yamlconfig/build/
 /.gradle
 
 # Kotlin compiler transient state
@@ -51,4 +44,3 @@ hs_err_pid*
 
 # generated sources
 /concurrentutil/src/main/java/ca/spottedleaf/concurrentutil/map/concurrent/
-/yamlconfig/src/test/java/ca/spottedleaf/yamlconfig/generated/

@@ -6,6 +6,6 @@ cd templates
 
 rm -f *.class
 
-javac --release 25 GenerateSources.java Preprocessor.java
+javac --release 21 GenerateSources.java Preprocessor.java
 
 java GenerateSources . ..
