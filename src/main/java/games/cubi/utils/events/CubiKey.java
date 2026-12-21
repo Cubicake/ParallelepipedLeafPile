@@ -38,7 +38,7 @@ public final class CubiKey {
     public boolean equals(Class<?> otherNamespace, String key) {
         if (!this.key.equals(key)) return false;
 
-        return otherNamespace.getCanonicalName().equals(namespace);
+        return namespace.equals(otherNamespace.getCanonicalName());
     }
 
     @Override
