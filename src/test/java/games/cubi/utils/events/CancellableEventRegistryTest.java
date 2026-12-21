@@ -8,39 +8,10 @@
 
 package games.cubi.utils.events;
 
-import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class CancellableEventRegistryTest extends AbstractCancellableEventRegistryContractTest {
 
     @Override
     protected CancellableEventRegistry<TestEvent> createRegistry() {
         return new CancellableEventRegistry<>();
-    }
-
-    @Override
-    protected Class<? extends RuntimeException> duplicateNormalKeyException() {
-        return IllegalArgumentException.class;
-    }
-
-    @Test
-    void normalAndMonitorRegistrationsWithTheSameKeyCanBeRemovedIndependently() {
-        CancellableEventRegistry<TestEvent> registry = createRegistry();
-        CubiKey sharedKey = key("shared");
-        StringBuilder trace = new StringBuilder();
-
-        registry.registerUnconditional(sharedKey, event -> trace.append("normal,"));
-        registry.registerUnconditionalMonitor(sharedKey, event -> trace.append("monitor,"));
-
-        registry.unregister(sharedKey);
-        assertFalse(registry.isEmpty());
-        registry.dispatch(new TestEvent());
-        assertEquals("monitor,", trace.toString());
-
-        registry.unregisterMonitor(sharedKey);
-        assertTrue(registry.isEmpty());
     }
 }

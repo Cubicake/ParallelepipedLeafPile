@@ -32,8 +32,6 @@ abstract class AbstractCancellableEventRegistryContractTest {
 
     protected abstract CancellableEventRegistry<TestEvent> createRegistry();
 
-    protected abstract Class<? extends RuntimeException> duplicateNormalKeyException();
-
     @Test
     void emptyRegistryAvoidsLazyEventCreationAndHonoursPreCancellation() {
         CancellableEventRegistry<TestEvent> registry = createRegistry();
@@ -55,37 +53,27 @@ abstract class AbstractCancellableEventRegistryContractTest {
     @Test
     void populatedRegistryCreatesEachLazyEventExactlyOnce() {
         CancellableEventRegistry<TestEvent> handlers = createRegistry();
-        CancellableEventRegistry<TestEvent> monitors = createRegistry();
         AtomicInteger handlerEvents = new AtomicInteger();
-        AtomicInteger monitorEvents = new AtomicInteger();
 
         handlers.registerUnconditional(key("handler"), event -> event.value++);
-        monitors.registerUnconditionalMonitor(key("monitor"), event -> event.value++);
 
         assertTrue(handlers.dispatch(() -> {
             handlerEvents.incrementAndGet();
             return new TestEvent();
         }));
-        assertTrue(monitors.dispatch(() -> {
-            monitorEvents.incrementAndGet();
-            return new TestEvent();
-        }));
         assertEquals(1, handlerEvents.get());
-        assertEquals(1, monitorEvents.get());
     }
 
     @Test
-    void normalHandlersRunFifoBeforeMonitors() {
+    void handlersRunInRegistrationOrder() {
         CancellableEventRegistry<TestEvent> registry = createRegistry();
         StringBuilder trace = new StringBuilder();
 
         registry.registerUnconditional(key("normal-1"), event -> trace.append("normal-1,"));
         registry.registerConditional(key("normal-2"), event -> trace.append("normal-2,"));
-        registry.registerUnconditionalMonitor(key("monitor-1"), event -> trace.append("monitor-1,"));
-        registry.registerConditionalMonitor(key("monitor-2"), event -> trace.append("monitor-2,"));
 
         assertTrue(registry.dispatch(new TestEvent()));
-        assertEquals("normal-1,normal-2,monitor-1,monitor-2,", trace.toString());
+        assertEquals("normal-1,normal-2,", trace.toString());
     }
 
     @Test
@@ -129,92 +117,27 @@ abstract class AbstractCancellableEventRegistryContractTest {
     }
 
     @Test
-    void monitorsObserveAndCannotChangeNormalHandlerCancellation() {
+    void finalCancellationDeterminesDispatchResult() {
         CancellableEventRegistry<TestEvent> registry = createRegistry();
-        AtomicBoolean firstMonitorSawCancellation = new AtomicBoolean();
-        AtomicBoolean secondMonitorSawCancellation = new AtomicBoolean();
-
-        registry.registerUnconditional(key("cancel"), CancellableEvent::cancel);
-        registry.registerUnconditionalMonitor(key("uncancelling-monitor"), event -> {
-            firstMonitorSawCancellation.set(event.isCancelled());
-            event.setCancelled(false);
-            event.value++;
-        });
-        registry.registerUnconditionalMonitor(key("observing-monitor"), event ->
-                secondMonitorSawCancellation.set(event.isCancelled()));
-
-        TestEvent event = new TestEvent();
-        assertFalse(registry.dispatch(event));
-        assertTrue(firstMonitorSawCancellation.get());
-        assertTrue(secondMonitorSawCancellation.get());
-        assertTrue(event.isCancelled());
-        assertEquals(1, event.value, "non-cancellation mutations made by monitors should remain visible");
+        registry.registerConditional(key("cancel"), CancellableEvent::cancel);
+        assertFalse(registry.dispatch(TestEvent::new));
+        registry.registerUnconditional(key("restore"), event -> event.setCancelled(false));
+        assertTrue(registry.dispatch(TestEvent::new));
     }
 
     @Test
-    void monitorCancellationIsResetBeforeConditionalMonitors() {
-        CancellableEventRegistry<TestEvent> registry = createRegistry();
-        AtomicBoolean conditionalMonitorRan = new AtomicBoolean();
-
-        registry.registerUnconditionalMonitor(key("cancelling-monitor"), CancellableEvent::cancel);
-        registry.registerConditionalMonitor(key("conditional-monitor"), event -> conditionalMonitorRan.set(true));
-
-        TestEvent event = new TestEvent();
-        assertTrue(registry.dispatch(event));
-        assertTrue(conditionalMonitorRan.get());
-        assertFalse(event.isCancelled());
-    }
-
-    @Test
-    void conditionalMonitorsSkipEventsCancelledByNormalHandlers() {
-        CancellableEventRegistry<TestEvent> registry = createRegistry();
-        AtomicBoolean conditionalMonitorRan = new AtomicBoolean();
-        AtomicBoolean unconditionalMonitorRan = new AtomicBoolean();
-
-        registry.registerUnconditional(key("cancel"), CancellableEvent::cancel);
-        registry.registerConditionalMonitor(key("conditional-monitor"), event -> conditionalMonitorRan.set(true));
-        registry.registerUnconditionalMonitor(key("unconditional-monitor"), event -> unconditionalMonitorRan.set(true));
-
-        assertFalse(registry.dispatch(new TestEvent()));
-        assertFalse(conditionalMonitorRan.get());
-        assertTrue(unconditionalMonitorRan.get());
-    }
-
-    @Test
-    void normalHandlerFailurePropagatesAndStopsDispatch() {
+    void handlerFailurePropagatesAndStopsDispatch() {
         CancellableEventRegistry<TestEvent> registry = createRegistry();
         ExpectedException expected = new ExpectedException();
         AtomicBoolean laterNormalRan = new AtomicBoolean();
-        AtomicBoolean monitorRan = new AtomicBoolean();
 
         registry.registerUnconditional(key("throwing-normal"), event -> {
             throw expected;
         });
         registry.registerUnconditional(key("later-normal"), event -> laterNormalRan.set(true));
-        registry.registerUnconditionalMonitor(key("monitor"), event -> monitorRan.set(true));
 
         assertSame(expected, assertThrows(ExpectedException.class, () -> registry.dispatch(new TestEvent())));
         assertFalse(laterNormalRan.get());
-        assertFalse(monitorRan.get());
-    }
-
-    @Test
-    void monitorFailurePropagatesStopsLaterMonitorsAndRestoresCancellation() {
-        CancellableEventRegistry<TestEvent> registry = createRegistry();
-        ExpectedException expected = new ExpectedException();
-        AtomicBoolean laterMonitorRan = new AtomicBoolean();
-
-        registry.registerUnconditional(key("cancel"), CancellableEvent::cancel);
-        registry.registerUnconditionalMonitor(key("throwing-monitor"), event -> {
-            event.setCancelled(false);
-            throw expected;
-        });
-        registry.registerUnconditionalMonitor(key("later-monitor"), event -> laterMonitorRan.set(true));
-
-        TestEvent event = new TestEvent();
-        assertSame(expected, assertThrows(ExpectedException.class, () -> registry.dispatch(event)));
-        assertFalse(laterMonitorRan.get());
-        assertTrue(event.isCancelled());
     }
 
     @Test
@@ -231,16 +154,7 @@ abstract class AbstractCancellableEventRegistryContractTest {
                         () -> registry.registerConditional(null, event -> {})),
                 () -> assertThrows(NullPointerException.class,
                         () -> registry.registerConditional(key, null)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> registry.registerUnconditionalMonitor(null, event -> {})),
-                () -> assertThrows(NullPointerException.class,
-                        () -> registry.registerUnconditionalMonitor(key, null)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> registry.registerConditionalMonitor(null, event -> {})),
-                () -> assertThrows(NullPointerException.class,
-                        () -> registry.registerConditionalMonitor(key, null)),
-                () -> assertThrows(NullPointerException.class, () -> registry.unregister(null)),
-                () -> assertThrows(NullPointerException.class, () -> registry.unregisterMonitor(null))
+                () -> assertThrows(NullPointerException.class, () -> registry.unregister(null))
         );
         assertTrue(registry.isEmpty());
     }
@@ -252,22 +166,8 @@ abstract class AbstractCancellableEventRegistryContractTest {
         StringBuilder trace = new StringBuilder();
 
         registry.registerUnconditional(duplicate, event -> trace.append("original,"));
-        assertThrows(duplicateNormalKeyException(),
+        assertThrows(IllegalStateException.class,
                 () -> registry.registerUnconditional(duplicate, event -> trace.append("replacement,")));
-
-        registry.dispatch(new TestEvent());
-        assertEquals("original,", trace.toString());
-    }
-
-    @Test
-    void duplicateMonitorKeyIsRejectedWithoutReplacingTheOriginalMonitor() {
-        CancellableEventRegistry<TestEvent> registry = createRegistry();
-        CubiKey duplicate = key("duplicate-monitor");
-        StringBuilder trace = new StringBuilder();
-
-        registry.registerUnconditionalMonitor(duplicate, event -> trace.append("original,"));
-        assertThrows(IllegalArgumentException.class,
-                () -> registry.registerUnconditionalMonitor(duplicate, event -> trace.append("replacement,")));
 
         registry.dispatch(new TestEvent());
         assertEquals("original,", trace.toString());
@@ -279,32 +179,12 @@ abstract class AbstractCancellableEventRegistryContractTest {
         AtomicInteger calls = new AtomicInteger();
 
         registry.registerUnconditional(key("normal"), event -> calls.incrementAndGet());
-        registry.registerUnconditionalMonitor(key("monitor"), event -> calls.incrementAndGet());
+        registry.registerConditional(key("conditional"), event -> calls.incrementAndGet());
 
         registry.unregister(key("missing-normal"));
-        registry.unregisterMonitor(key("missing-monitor"));
         assertFalse(registry.isEmpty());
         registry.dispatch(new TestEvent());
         assertEquals(2, calls.get());
-    }
-
-    @Test
-    void normalHandlersAndMonitorsCanBeRemovedIndependently() {
-        CancellableEventRegistry<TestEvent> registry = createRegistry();
-        StringBuilder trace = new StringBuilder();
-        CubiKey normal = key("normal");
-        CubiKey monitor = key("monitor");
-
-        registry.registerUnconditional(normal, event -> trace.append("normal,"));
-        registry.registerUnconditionalMonitor(monitor, event -> trace.append("monitor,"));
-
-        registry.unregister(normal);
-        assertFalse(registry.isEmpty());
-        registry.dispatch(new TestEvent());
-        assertEquals("monitor,", trace.toString());
-
-        registry.unregisterMonitor(monitor);
-        assertTrue(registry.isEmpty());
     }
 
     @Test

@@ -29,11 +29,6 @@ class OrderedCancellableEventRegistryTest extends AbstractCancellableEventRegist
         return new OrderedCancellableEventRegistry<>();
     }
 
-    @Override
-    protected Class<? extends RuntimeException> duplicateNormalKeyException() {
-        return IllegalStateException.class;
-    }
-
     @Test
     void registerFirstUsesLifoPlacementForConditionalAndUnconditionalHandlers() {
         OrderedCancellableEventRegistry<TestEvent> registry = createRegistry();
@@ -201,26 +196,6 @@ class OrderedCancellableEventRegistryTest extends AbstractCancellableEventRegist
     }
 
     @Test
-    void monitorKeyDoesNotSatisfyANormalHandlerConstraint() {
-        OrderedCancellableEventRegistry<TestEvent> registry = createRegistry();
-        List<String> trace = new ArrayList<>();
-        CubiKey sharedTarget = key("shared-target");
-
-        registry.addUnconditionalHandler(key("constrained"), handler(trace, "constrained"))
-                .before(sharedTarget)
-                .register();
-        registry.registerMonitor(sharedTarget, handler(trace, "monitor"));
-
-        registry.dispatch(new TestEvent());
-        assertEquals(List.of("constrained", "monitor"), trace);
-
-        trace.clear();
-        registry.registerUnconditionalFirst(sharedTarget, handler(trace, "normal-target"));
-        registry.dispatch(new TestEvent());
-        assertEquals(List.of("constrained", "normal-target", "monitor"), trace);
-    }
-
-    @Test
     void stagedRegistrationIsInvisibleUntilCommitted() {
         OrderedCancellableEventRegistry<TestEvent> registry = createRegistry();
         List<String> trace = new ArrayList<>();
@@ -279,9 +254,7 @@ class OrderedCancellableEventRegistryTest extends AbstractCancellableEventRegist
                 () -> assertThrows(NullPointerException.class,
                         () -> registry.addUnconditionalHandler(null, event -> {})),
                 () -> assertThrows(NullPointerException.class,
-                        () -> registry.addUnconditionalHandler(valid, null)),
-                () -> assertThrows(NullPointerException.class, () -> registry.registerMonitor(null, event -> {})),
-                () -> assertThrows(NullPointerException.class, () -> registry.registerMonitor(valid, null))
+                        () -> registry.addUnconditionalHandler(valid, null))
         );
         assertTrue(registry.isEmpty());
     }
@@ -372,24 +345,43 @@ class OrderedCancellableEventRegistryTest extends AbstractCancellableEventRegist
     }
 
     @Test
-    void directPlacementRegistrationThatActivatesACycleIsRejectedTransactionally() {
+    void contradictoryConstraintsAreRejectedBeforeTheTargetRegisters() {
         OrderedCancellableEventRegistry<TestEvent> registry = createRegistry();
         CubiKey a = key("latent-cycle-a");
         CubiKey b = key("latent-cycle-b");
         List<String> trace = new ArrayList<>();
 
-        registry.addUnconditionalHandler(a, handler(trace, "a")).before(b).after(b).register();
+        var first = registry.addUnconditionalHandler(a, handler(trace, "a")).before(b);
+        var last = registry.addUnconditionalHandler(key("c"), handler(trace, "c")).after(b.namespace, b.key);
+        assertThrows(IllegalArgumentException.class, () -> first.after(b.namespace, b.key));
+        assertThrows(IllegalArgumentException.class, () -> last.before(b));
+        first.register();
+        last.register();
+        registry.registerUnconditionalFirst(b, handler(trace, "b"));
+        registry.dispatch(new TestEvent());
+        assertEquals(List.of("a", "b", "c"), trace);
+    }
+
+    @Test
+    void directPlacementRegistrationThatActivatesACycleIsRejectedTransactionally() {
+        var registry = createRegistry();
+        CubiKey a = key("a");
+        CubiKey b = key("b");
+        CubiKey c = key("c");
+        List<String> trace = new ArrayList<>();
+        registry.addUnconditionalHandler(a, handler(trace, "a")).before(b).register();
+        registry.addUnconditionalHandler(c, handler(trace, "c")).after(b).before(a).register();
 
         assertThrows(IllegalStateException.class,
                 () -> registry.registerUnconditionalFirst(b, handler(trace, "b")));
         registry.dispatch(new TestEvent());
-        assertEquals(List.of("a"), trace);
+        assertEquals(List.of("c", "a"), trace);
 
         trace.clear();
         registry.unregister(a);
         registry.registerUnconditionalFirst(b, handler(trace, "b"));
         registry.dispatch(new TestEvent());
-        assertEquals(List.of("b"), trace);
+        assertEquals(List.of("b", "c"), trace);
     }
 
     @Test
@@ -410,31 +402,6 @@ class OrderedCancellableEventRegistryTest extends AbstractCancellableEventRegist
         registry.unregister(b);
         registry.dispatch(new TestEvent());
         assertEquals(List.of("a", "c"), trace);
-    }
-
-    @Test
-    void unregisterRemovesNormalAndMonitorSharingAKeyWhileMonitorRemovalIsSelective() {
-        CubiKey shared = key("shared-removal");
-        OrderedCancellableEventRegistry<TestEvent> combinedRemoval = createRegistry();
-        List<String> combinedTrace = new ArrayList<>();
-
-        combinedRemoval.registerUnconditionalLast(shared, handler(combinedTrace, "normal"));
-        combinedRemoval.registerMonitor(shared, handler(combinedTrace, "monitor"));
-        combinedRemoval.unregister(shared);
-
-        assertTrue(combinedRemoval.isEmpty());
-        combinedRemoval.dispatch(new TestEvent());
-        assertTrue(combinedTrace.isEmpty());
-
-        OrderedCancellableEventRegistry<TestEvent> monitorOnlyRemoval = createRegistry();
-        List<String> selectiveTrace = new ArrayList<>();
-        monitorOnlyRemoval.registerUnconditionalLast(shared, handler(selectiveTrace, "normal"));
-        monitorOnlyRemoval.registerMonitor(shared, handler(selectiveTrace, "monitor"));
-        monitorOnlyRemoval.unregisterMonitor(shared);
-
-        assertFalse(monitorOnlyRemoval.isEmpty());
-        monitorOnlyRemoval.dispatch(new TestEvent());
-        assertEquals(List.of("normal"), selectiveTrace);
     }
 
     private static CancellableEventRegistry.BaseEventHandler<TestEvent> handler(List<String> trace, String value) {
