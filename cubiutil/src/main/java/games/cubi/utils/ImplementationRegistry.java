@@ -9,65 +9,90 @@
 package games.cubi.utils;
 
 import games.cubi.utils.events.CubiKey;
+import games.cubi.utils.events.Event;
+import games.cubi.utils.events.OrderedEventRegistry;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.LinkedHashMap;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 public final class ImplementationRegistry<I> {
-    private final ConcurrentHashMap<CubiKey, Supplier<I>> implementations;
-    private volatile boolean frozen = false;
+    private final OrderedEventRegistry<SelectionEvent> selection = new OrderedEventRegistry<>();
+    private final LinkedHashMap<CubiKey, Supplier<I>> implementations;
+    private boolean frozen;
+
+    public static final class SelectionEvent extends Event {
+        private CubiKey selected;
+
+        /** Null until a listener chooses an implementation. */
+        public CubiKey getSelected() {
+            return selected;
+        }
+
+        /** Replaces any earlier choice. Leave the event untouched if your preconditions fail. */
+        public void select(CubiKey key) {
+            selected = Objects.requireNonNull(key);
+        }
+    }
 
     public ImplementationRegistry() {
-        implementations = new ConcurrentHashMap<>();
+        implementations = new LinkedHashMap<>();
     }
 
     public ImplementationRegistry(int initialCapacity, float loadFactor) {
-        implementations = new ConcurrentHashMap<>(initialCapacity,loadFactor);
+        implementations = new LinkedHashMap<>(initialCapacity, loadFactor);
     }
 
-    /**
-     * Attempts to register the provided supplier under the provided key. An exception is thrown
-     * if the supplier is registered after the registry is frozen. An exception being thrown
-     * suggests but does not guarantee that your implementation was not registered.
-     */
     public void register(CubiKey key, Supplier<I> supplier) {
-        if (frozen) throw new IllegalStateException("Cannot register implementation "+key.toString()+" after registry was frozen");
-        implementations.put(key, supplier);
-        if (frozen) throw new IllegalStateException("Implementation "+key.toString()+" registered after registry was frozen");
+        if (!registerSilently(key, supplier)) throw new IllegalStateException("Cannot register implementation " + key + " after registry was frozen");
     }
 
-    /**
-     * Attempts to register the provided supplier under the provided key.
-     * @return true if the supplier was registered before the registry was frozen
-     */
-    public boolean registerSilently(CubiKey key, Supplier<I> supplier) {
+    public synchronized boolean registerSilently(CubiKey key, Supplier<I> supplier) {
         if (frozen) return false;
-        implementations.put(key, supplier);
-        return !frozen;
+        forceRegister(key, supplier);
+        return true;
+    }
+
+    /** Bypasses freeze for runtime registrations. Previously selected instances are unaffected. */
+    public synchronized void forceRegister(CubiKey key, Supplier<I> supplier) {
+        implementations.put(Objects.requireNonNull(key), Objects.requireNonNull(supplier));
     }
 
     /**
-     * Registers the provided supplier under the provided key,
-     * even if the registry has already been frozen.
-     * <p>
-     * Do not use this unless you are deliberately adding implementations
-     * at runtime, as it will fail to inform you that you missed
-     * the correct lifecycle stage to register an implementation.
-     * </p>
+     * Register under your implementation key and use {@code after(otherKey)} to take precedence over it.
+     * Use the returned registry immediately. Retaining it or a registration builder for later use is not supported.
+     * @throws IllegalStateException if this implementation registry is frozen
      */
-    public void forceRegister(CubiKey key, Supplier<I> supplier) {
-        implementations.put(key, supplier);
+    public synchronized OrderedEventRegistry<SelectionEvent> getSelectionEvent() {
+        if (frozen) throw new IllegalStateException("Implementation registry is frozen");
+        return selection;
     }
 
-    /**
-     * Marks that the implementation may already have been chosen, and
-     * future registrations may not be detected.
-     */
-    public void freeze() {
+    public synchronized void freeze() {
         frozen = true;
     }
 
+    /** The first registration is the fallback if nobody selects a key. */
+    public CubiKey getDefaultKey() {
+        SelectionEvent event = new SelectionEvent();
+        selection.dispatch(event);
+        if (event.getSelected() != null) return event.getSelected();
+        synchronized (this) {
+            if (implementations.isEmpty()) throw new IllegalStateException("No implementations registered");
+            return implementations.firstEntry().getKey();
+        }
+    }
+
+    public I getDefault() {
+        return getFrom(getDefaultKey());
+    }
+
     public I getFrom(CubiKey key) {
-        return implementations.get(key).get();
+        Supplier<I> supplier;
+        synchronized (this) {
+            supplier = implementations.get(key);
+        }
+        if (supplier == null) throw new IllegalArgumentException("Unknown implementation: " + key);
+        return supplier.get();
     }
 }
