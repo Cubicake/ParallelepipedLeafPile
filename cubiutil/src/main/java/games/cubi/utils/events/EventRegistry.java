@@ -32,6 +32,29 @@ public class EventRegistry<E extends Event> {
         return current == null || dispatchToHandlers(eventSupplier.get(), current);
     }
 
+    /** Pass an Event constructor reference and the object to pass to the constructor **/
+    public <A> boolean dispatch(Function<A, E> factory, A a) {
+        BaseEventHandler<E>[] current = handlers;
+        return current == null || dispatchToHandlers(factory.apply(a), current);
+    }
+
+    /** Pass an Event constructor reference and the two objects to pass to the constructor **/
+    public <A, B> boolean dispatch(BiFunction<A, B, E> factory, A a, B b) {
+        BaseEventHandler<E>[] current = handlers;
+        return current == null || dispatchToHandlers(factory.apply(a, b), current);
+    }
+
+    /** Pass an Event constructor reference and the three objects to pass to the constructor **/
+    public <A, B, C> boolean dispatch(TriFunction<A, B, C, E> factory, A a, B b, C c) {
+        BaseEventHandler<E>[] current = handlers;
+        return current == null || dispatchToHandlers(factory.apply(a, b, c), current);
+    }
+
+    @FunctionalInterface
+    public interface TriFunction<A, B, C, R> {
+        R apply(A a, B b, C c);
+    }
+
     /** Returns true for plain events and false for cancelled events in a cancellable registry. */
     public boolean dispatch(E event) {
         return dispatchToHandlers(event, handlers);
