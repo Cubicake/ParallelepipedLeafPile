@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * Each dispatch reads the handler array once, so registrations made during a callback take effect on subsequent dispatches.
